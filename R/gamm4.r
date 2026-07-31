@@ -146,9 +146,9 @@ getVb <- function(v,Zt,root.phi,scale,Xf,Xfp,Sp,B,python_cholmod=FALSE,woodbury=
     ind <- which(diag(phi)<.Machine$double.eps^.9*norm(phi))
     
     if (length(ind)) { ## drop zero variance terms
-      phi <- phi[-ind,-ind]
-      root.phi <- root.phi[,-ind]
-      Zt <- Zt[-ind,] ## better to be using Z?
+      phi <- phi[-ind,-ind,drop=FALSE]
+      root.phi <- root.phi[,-ind,drop=FALSE]
+      Zt <- Zt[-ind,,drop=FALSE] ## better to be using Z?
     }
 
     if (woodbury && nrow(Zt)) {
@@ -192,23 +192,25 @@ getVb <- function(v,Zt,root.phi,scale,Xf,Xfp,Sp,B,python_cholmod=FALSE,woodbury=
         inv_perm[perm] <- 1:length(perm)
 
         #XVX
-        Z1 <- (Ztilde_t%*%(Xf*vi))[perm,]
+        Z1 <- (Ztilde_t%*%(Xf*vi))[perm,,drop=FALSE]
         Z1_py = reticulate::r_to_py(Z1)$copy()
         X1 <- R$solve(Z1_py, system="L")
-        XVX <- t(Xf)%*%(vi*Xf-vi*t(Ztilde_t)%*%(reticulate::py_to_r(scipy_sparse$csc_matrix(R$solve(X1, system="Lt")))[inv_perm,]))
+        XVX <- t(Xf)%*%(vi*Xf-vi*t(Ztilde_t)%*%
+	       (reticulate::py_to_r(scipy_sparse$csc_matrix(R$solve(X1, system="Lt")))[inv_perm,,drop=FALSE]))
         
         # XVXS
-        ZS1 <- (Ztilde_t%*%(Xfp*vi))[perm,]
+        ZS1 <- (Ztilde_t%*%(Xfp*vi))[perm,,drop=FALSE]
         ZS1_py <- reticulate::r_to_py(ZS1)$copy()
         XS1 <- R$solve(ZS1_py,system="L")
-        XVXS <- t(Xfp)%*%(vi*Xfp-vi*t(Ztilde_t)%*%(reticulate::py_to_r(scipy_sparse$csc_matrix(R$solve(XS1,system="Lt")))[inv_perm,])) + Sp^2/scale
+        XVXS <- t(Xfp)%*%(vi*Xfp-vi*t(Ztilde_t)%*%
+	(reticulate::py_to_r(scipy_sparse$csc_matrix(R$solve(XS1,system="Lt")))[inv_perm,,drop=FALSE])) + Sp^2/scale
         
       } else {
         V <- phi.inv/scale+Zt%*%Diagonal(n=length(vi),x=vi)%*%t(Zt)
         R <- mgcv::mchol(V)
         ipiv <- piv <- attr(R,"pivot"); ipiv[piv] <- 1:length(piv)
-        XVX <- t(Xf)%*%(vi*Xf-vi*t(Zt)%*%solve(R,solve(t(R),(Zt%*%(Xf*vi))[piv,]))[ipiv,])
-        XVXS <- t(Xfp)%*%(vi*Xfp-vi*t(Zt)%*%solve(R,solve(t(R),(Zt%*%(Xfp*vi))[piv,]))[ipiv,]) + Sp^2/scale
+        XVX <- t(Xf)%*%(vi*Xf-vi*t(Zt)%*%solve(R,solve(t(R),(Zt%*%(Xf*vi))[piv,,drop=FALSE]))[ipiv,,drop=FALSE])
+        XVXS <- t(Xfp)%*%(vi*Xfp-vi*t(Zt)%*%solve(R,solve(t(R),(Zt%*%(Xfp*vi))[piv,,drop=FALSE]))[ipiv,,drop=FALSE]) + Sp^2/scale
       }	
     } else {
       XVX <- t(Xf)%*%(vi*Xf); XVXS <- t(Xfp)%*%(vi*Xfp) + Sp^2/scale
@@ -234,8 +236,8 @@ getVb <- function(v,Zt,root.phi,scale,Xf,Xfp,Sp,B,python_cholmod=FALSE,woodbury=
     } else {
       # Native R
       R <- mgcv::mchol(V);piv <- attr(R,"pivot")
-      WX <- as(solve(t(R),Xfp[piv,]),"matrix")    ## V^{-.5}Xp -- fit parameterization
-      XVX <- as(solve(t(R),Xf[piv,]),"matrix")  ## same in original parameterization
+      WX <- as(solve(t(R),Xfp[piv,,drop=FALSE]),"matrix")    ## V^{-.5}Xp -- fit parameterization
+      XVX <- as(solve(t(R),Xf[piv,,drop=FALSE]),"matrix")  ## same in original parameterization
       XVX <- crossprod(XVX) ## X'V^{-1}X original parameterization
       XVXS <- crossprod(WX)+Sp^2/scale ## X'V^{-1}X + S fit para
     }
@@ -255,7 +257,7 @@ getVb <- function(v,Zt,root.phi,scale,Xf,Xfp,Sp,B,python_cholmod=FALSE,woodbury=
       inv_perm <- perm
       inv_perm[perm] <- 1:length(perm)
 
-      R <- reticulate::py_to_r(scipy_sparse$csc_matrix(R_chol$R))[,inv_perm]
+      R <- reticulate::py_to_r(scipy_sparse$csc_matrix(R_chol$R))[,inv_perm,drop=FALSE]
     }
   }
 
@@ -284,7 +286,7 @@ getVb <- function(v,Zt,root.phi,scale,Xf,Xfp,Sp,B,python_cholmod=FALSE,woodbury=
       inv_perm[perm] <- 1:length(perm)
 
       # Apply inverse permutation to the inverted cholesky factor to project into original space
-      Ri <- Ri[inv_perm,]
+      Ri <- Ri[inv_perm,,drop=FALSE]
     }
   }
 
@@ -293,7 +295,7 @@ getVb <- function(v,Zt,root.phi,scale,Xf,Xfp,Sp,B,python_cholmod=FALSE,woodbury=
     if (inherits(Rf,"try-error")||all.equal(attr(Rf,"rank"),-1)==TRUE) Rf <- mgcv::mchol(as.matrix(XVXS))
     Ri <- backsolve(Rf,diag(ncol(Rf))); ind <- attr(Rf,"pivot")
     ind[ind] <- 1:length(ind)
-    Ri <- Ri[ind,]
+    Ri <- Ri[ind,,drop=FALSE]
   }
 
   Vb <- B%*%Ri; Vb <- Vb%*%t(Vb)
