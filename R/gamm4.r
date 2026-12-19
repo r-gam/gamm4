@@ -1,4 +1,5 @@
-## Version of gamm using lme4 as fit engine. (c) Simon N. Wood 2009-20
+## Version of gamm using lme4 as fit engine.
+## (c) Simon N. Wood, Fabian Schiepl, Arno Schneuwly  2009-26
 ## Reparameterization trick as Wood (2004,2006). 
 ## fooling lmer using Fabian Scheipl's trick (now adapted for lme4 >1.0).
 
@@ -207,15 +208,20 @@ getVb <- function(v,Zt,root.phi,scale,Xf,Xfp,Sp,B,python_cholmod=FALSE,woodbury=
         
       } else {
         V <- phi.inv/scale+Zt%*%Diagonal(n=length(vi),x=vi)%*%t(Zt)
-        R <- mgcv::mchol(V)
-        ipiv <- piv <- attr(R,"pivot"); ipiv[piv] <- 1:length(piv)
-        XVX <- t(Xf)%*%(vi*Xf-vi*t(Zt)%*%solve(R,solve(t(R),(Zt%*%(Xf*vi))[piv,,drop=FALSE]))[ipiv,,drop=FALSE])
-        XVXS <- t(Xfp)%*%(vi*Xfp-vi*t(Zt)%*%solve(R,solve(t(R),(Zt%*%(Xfp*vi))[piv,,drop=FALSE]))[ipiv,,drop=FALSE]) + Sp^2/scale
+        R <- try(mgcv::mchol(V),silent=TRUE)
+        if (inherits(R,"try-error") || isTRUE(all.equal(attr(R,"rank"),-1))) {
+          woodbury <- FALSE ## fall back on direct if V is numerically indefinite
+        } else {
+          ipiv <- piv <- attr(R,"pivot"); ipiv[piv] <- 1:length(piv)
+          XVX <- t(Xf)%*%(vi*Xf-vi*t(Zt)%*%solve(R,solve(t(R),(Zt%*%(Xf*vi))[piv,,drop=FALSE]))[ipiv,,drop=FALSE])
+          XVXS <- t(Xfp)%*%(vi*Xfp-vi*t(Zt)%*%solve(R,solve(t(R),(Zt%*%(Xfp*vi))[piv,,drop=FALSE]))[ipiv,,drop=FALSE]) + Sp^2/scale
+        }
       }	
     } else {
       XVX <- t(Xf)%*%(vi*Xf); XVXS <- t(Xfp)%*%(vi*Xfp) + Sp^2/scale
     }
-  } else { 
+  }
+  if (!woodbury) {
       ## Direct Xf'(diag(v) + crossprod(root.phi%*%Zt))^{-1} Xf
       V <- Diagonal(n=length(v),x=v)
     
